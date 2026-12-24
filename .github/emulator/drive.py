@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageDraw
 
-PKG = "app.mihon.test"
+PKG = sys.argv[2]
 OUT = pathlib.Path("emulator-results")
 OUT.mkdir(exist_ok=True)
 shots = 0
@@ -136,6 +136,7 @@ adb("root")
 adb("wait-for-device")
 for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
     sh(f"settings put global {scale} 0")
+sh("settings put secure immersive_mode_confirmations confirmed")
 make_manga()
 print("install:", subprocess.run(["adb", "install", "-r", sys.argv[1]], capture_output=True, text=True))
 sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")

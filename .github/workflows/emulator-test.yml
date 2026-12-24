@@ -17,6 +17,11 @@ jobs:
     name: Use the app on a virtual phone
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # The official app, on the same virtual phone, is the yardstick for the timings
+        package: [app.mihon.test, app.mihon]
     env:
       GH_TOKEN: ${{ github.token }}
       # avdmanager and the emulator otherwise disagree on where the virtual phone is stored
@@ -26,7 +31,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Get the official APK
+        if: matrix.package == 'app.mihon'
+        run: gh release download --repo mihonapp/mihon --pattern '*arm64-v8a*.apk' --dir apk
+
       - name: Get the latest APK
+        if: matrix.package == 'app.mihon.test'
         run: |
           run=$(gh run list --workflow build.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           echo "Testing the APK of run $run"
@@ -55,11 +65,11 @@ jobs:
       - name: Use the app
         run: |
           pip install --quiet --break-system-packages pillow
-          python3 .github/emulator/drive.py "$(find apk -name '*.apk' | head -1)"
+          python3 .github/emulator/drive.py "$(find apk -name '*.apk' | head -1)" ${{ matrix.package }}
 
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: emulator-results
+          name: emulator-results-${{ matrix.package }}
           path: emulator-results
