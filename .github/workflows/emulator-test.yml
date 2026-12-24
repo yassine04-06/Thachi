@@ -1,0 +1,56 @@
+name: Emulator test
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - '.github/emulator/**'
+      - '.github/workflows/emulator-test.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  emulator:
+    name: Use the app on a virtual phone
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Get the latest APK
+        run: |
+          run=$(gh run list --workflow build.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "Testing the APK of run $run"
+          gh run download "$run" --pattern 'arm64-v8a-*' --dir apk
+
+      - name: Start the emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-34;google_apis;x86_64'
+          (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+
+      - name: Use the app
+        run: |
+          pip install --quiet --break-system-packages pillow
+          python3 .github/emulator/drive.py "$(find apk -name '*.apk' | head -1)"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: emulator-results
+          path: emulator-results
