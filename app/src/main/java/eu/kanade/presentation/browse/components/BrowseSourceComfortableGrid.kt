@@ -13,6 +13,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
 import eu.kanade.presentation.library.components.MangaComfortableGridItem
+import eu.kanade.tachiyomi.ui.browse.source.browse.ChapterCountLoader
 import kotlinx.coroutines.flow.StateFlow
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
@@ -25,9 +26,7 @@ fun BrowseSourceComfortableGrid(
     contentPadding: PaddingValues,
     onMangaClick: (Manga) -> Unit,
     onMangaLongClick: (Manga) -> Unit,
-    chapterCounts: Map<Long, Int?> = emptyMap(),
-    onRequestChapterCount: (Manga) -> Unit = {},
-    minChapterCount: Int? = null,
+    chapterCounter: ChapterCountLoader? = null,
 ) {
     LazyVerticalGrid(
         columns = columns,
@@ -41,11 +40,11 @@ fun BrowseSourceComfortableGrid(
             }
         }
 
-        // Pre-filter by index (peek doesn't trigger Paging's prefetch, unlike get/[]) so the
-        // grid only allocates slots for matches - no empty cells left behind by hidden manga.
+        // Pre-filter by index (peek doesn't trigger Paging's prefetch, unlike get/[]) so
+        // hidden manga leave no empty cells. Counts are only read while the filter is on.
         val visibleIndices = (0 until mangaList.itemCount).filter { index ->
-            val chapterCount = mangaList.peek(index)?.value?.let { chapterCounts[it.id] }
-            matchesMinChapterCount(chapterCount, minChapterCount)
+            chapterCounter?.minChapterCount == null ||
+                mangaList.peek(index)?.value?.let { chapterCounter.matches(it.id) } == true
         }
 
         items(count = visibleIndices.size, key = { visibleIndices[it] }) { i ->
@@ -53,11 +52,9 @@ fun BrowseSourceComfortableGrid(
             val manga by mangaList[index]?.collectAsState() ?: return@items
             BrowseSourceComfortableGridItem(
                 manga = manga,
-                chapterCount = chapterCounts[manga.id],
-                isChapterCountRequested = chapterCounts.containsKey(manga.id),
+                chapterCounter = chapterCounter,
                 onClick = { onMangaClick(manga) },
                 onLongClick = { onMangaLongClick(manga) },
-                onRequestChapterCount = { onRequestChapterCount(manga) },
             )
         }
 
@@ -72,11 +69,9 @@ fun BrowseSourceComfortableGrid(
 @Composable
 private fun BrowseSourceComfortableGridItem(
     manga: Manga,
-    chapterCount: Int?,
-    isChapterCountRequested: Boolean,
+    chapterCounter: ChapterCountLoader?,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = onClick,
-    onRequestChapterCount: () -> Unit = {},
 ) {
     MangaComfortableGridItem(
         title = manga.title,
@@ -92,11 +87,7 @@ private fun BrowseSourceComfortableGridItem(
             InLibraryBadge(enabled = manga.favorite)
         },
         coverBadgeEnd = {
-            ChapterCountBadge(
-                chapterCount = chapterCount,
-                isRequested = isChapterCountRequested,
-                onClick = onRequestChapterCount,
-            )
+            ChapterCountBadge(manga, chapterCounter)
         },
         onLongClick = onLongClick,
         onClick = onClick,

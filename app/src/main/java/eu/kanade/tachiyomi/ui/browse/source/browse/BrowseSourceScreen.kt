@@ -224,7 +224,7 @@ data class BrowseSourceScreen(
                         }
                         Box {
                             FilterChip(
-                                selected = viewModel.minChapterCount != null,
+                                selected = viewModel.chapterCounter.minChapterCount != null,
                                 onClick = { chapterFilterMenuExpanded = true },
                                 leadingIcon = {
                                     Icon(
@@ -235,10 +235,8 @@ data class BrowseSourceScreen(
                                     )
                                 },
                                 label = {
-                                    Text(
-                                        text = viewModel.minChapterCount?.let { "Min. capitoli: $it+" }
-                                            ?: "Min. capitoli",
-                                    )
+                                    val minimum = viewModel.chapterCounter.minChapterCount
+                                    Text(text = minimum?.let { "Min. capitoli: $it+" } ?: "Min. capitoli")
                                 },
                             )
                             DropdownMenu(
@@ -249,7 +247,7 @@ data class BrowseSourceScreen(
                                     DropdownMenuItem(
                                         text = { Text("$preset+ capitoli") },
                                         onClick = {
-                                            viewModel.minChapterCount = preset
+                                            viewModel.chapterCounter.setMinimum(preset)
                                             chapterFilterMenuExpanded = false
                                         },
                                     )
@@ -261,11 +259,11 @@ data class BrowseSourceScreen(
                                         showCustomChapterFilterDialog = true
                                     },
                                 )
-                                if (viewModel.minChapterCount != null) {
+                                if (viewModel.chapterCounter.minChapterCount != null) {
                                     DropdownMenuItem(
                                         text = { Text("Rimuovi filtro") },
                                         onClick = {
-                                            viewModel.minChapterCount = null
+                                            viewModel.chapterCounter.setMinimum(null)
                                             chapterFilterMenuExpanded = false
                                         },
                                     )
@@ -303,14 +301,14 @@ data class BrowseSourceScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                 },
-                chapterCounts = viewModel.chapterCounts,
-                onRequestChapterCount = viewModel::fetchChapterCount,
-                minChapterCount = viewModel.minChapterCount,
+                chapterCounter = viewModel.chapterCounter,
             )
         }
 
         if (showCustomChapterFilterDialog) {
-            var customValue by remember { mutableStateOf(viewModel.minChapterCount?.toString().orEmpty()) }
+            var customValue by remember {
+                mutableStateOf(viewModel.chapterCounter.minChapterCount?.toString().orEmpty())
+            }
             AlertDialog(
                 onDismissRequest = { showCustomChapterFilterDialog = false },
                 title = { Text("Numero minimo di capitoli") },
@@ -325,7 +323,7 @@ data class BrowseSourceScreen(
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            viewModel.minChapterCount = customValue.toIntOrNull()
+                            viewModel.chapterCounter.setMinimum(customValue.toIntOrNull())
                             showCustomChapterFilterDialog = false
                         },
                     ) {

@@ -12,6 +12,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.paging.LoadState
@@ -22,6 +26,7 @@ import eu.kanade.presentation.browse.components.BrowseSourceList
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.ui.browse.source.browse.ChapterCountLoader
 import kotlinx.coroutines.flow.StateFlow
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.library.model.LibraryDisplayMode
@@ -48,9 +53,7 @@ fun BrowseSourceContent(
     onLocalSourceHelpClick: () -> Unit,
     onMangaClick: (Manga) -> Unit,
     onMangaLongClick: (Manga) -> Unit,
-    chapterCounts: Map<Long, Int?> = emptyMap(),
-    onRequestChapterCount: (Manga) -> Unit = {},
-    minChapterCount: Int? = null,
+    chapterCounter: ChapterCountLoader? = null,
 ) {
     val context = LocalContext.current
 
@@ -61,16 +64,8 @@ fun BrowseSourceContent(
         with(context) { state.error.formattedMessage }
     }
 
-    // Auto-request chapter counts for every manga Paging has currently loaded, independent of
-    // which grid items are actually composed/visible. This decouples fetching from rendering
-    // so the min-chapters filter below can compact the grid (skip filtered-out items entirely,
-    // no gaps) without starving itself of the data it needs to discover new matches.
-    // Still bounded by how many manga Paging has loaded so far (roughly a page or two ahead of
-    // scroll position, not the whole catalog), and fetchChapterCount no-ops for repeats.
-    LaunchedEffect(mangaList.itemCount) {
-        for (index in 0 until mangaList.itemCount) {
-            mangaList.peek(index)?.value?.let(onRequestChapterCount)
-        }
+    if (chapterCounter?.minChapterCount != null) {
+        ChapterFilterEffect(mangaList, chapterCounter)
     }
 
     LaunchedEffect(errorState) {
@@ -139,9 +134,7 @@ fun BrowseSourceContent(
                 contentPadding = contentPadding,
                 onMangaClick = onMangaClick,
                 onMangaLongClick = onMangaLongClick,
-                chapterCounts = chapterCounts,
-                onRequestChapterCount = onRequestChapterCount,
-                minChapterCount = minChapterCount,
+                chapterCounter = chapterCounter,
             )
         }
         LibraryDisplayMode.List -> {
@@ -150,9 +143,7 @@ fun BrowseSourceContent(
                 contentPadding = contentPadding,
                 onMangaClick = onMangaClick,
                 onMangaLongClick = onMangaLongClick,
-                chapterCounts = chapterCounts,
-                onRequestChapterCount = onRequestChapterCount,
-                minChapterCount = minChapterCount,
+                chapterCounter = chapterCounter,
             )
         }
         LibraryDisplayMode.CompactGrid, LibraryDisplayMode.CoverOnlyGrid -> {
@@ -162,13 +153,45 @@ fun BrowseSourceContent(
                 contentPadding = contentPadding,
                 onMangaClick = onMangaClick,
                 onMangaLongClick = onMangaLongClick,
-                chapterCounts = chapterCounts,
-                onRequestChapterCount = onRequestChapterCount,
-                minChapterCount = minChapterCount,
+                chapterCounter = chapterCounter,
             )
         }
     }
 }
+
+/**
+ * While the min-chapters filter is on, every loaded manga needs a count. If too few of them
+ * match to fill the screen, scrolling can't load more, so ask for the next pages here
+ * (a limited number, to avoid walking through the whole catalog).
+ */
+@Composable
+private fun ChapterFilterEffect(
+    mangaList: LazyPagingItems<StateFlow<Manga>>,
+    chapterCounter: ChapterCountLoader,
+) {
+    val loaded = (0 until mangaList.itemCount).mapNotNull { mangaList.peek(it)?.value }
+
+    LaunchedEffect(chapterCounter.minChapterCount, mangaList.itemCount) {
+        loaded.forEach(chapterCounter::request)
+    }
+
+    var extraPages by remember(chapterCounter.minChapterCount) { mutableIntStateOf(0) }
+    val allResolved = loaded.all { chapterCounter.counts[it.id] != null }
+    val needsMore = allResolved &&
+        loaded.count { chapterCounter.matches(it.id) } < MIN_FILTER_MATCHES &&
+        mangaList.loadState.append.let { it is LoadState.NotLoading && !it.endOfPaginationReached }
+
+    LaunchedEffect(needsMore, mangaList.itemCount) {
+        if (needsMore && mangaList.itemCount > 0 && extraPages < MAX_EXTRA_PAGES) {
+            extraPages++
+            // Reading the last item makes Paging load the next page
+            mangaList[mangaList.itemCount - 1]
+        }
+    }
+}
+
+private const val MIN_FILTER_MATCHES = 12
+private const val MAX_EXTRA_PAGES = 5
 
 @Composable
 internal fun MissingSourceScreen(

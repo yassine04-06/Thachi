@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - main
+      - 'claude/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -59,8 +60,26 @@ jobs:
           name: test-report-${{ github.sha }}
           path: app/build/reports/tests/testDebugUnitTest
 
+      # A fixed key lets a new APK install over the previous one, keeping the library
+      - name: Set up personal signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/personal.keystore"
+            {
+              echo "storeFile=$RUNNER_TEMP/personal.keystore"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=personal"
+              echo "keyPassword=$KEYSTORE_PASSWORD"
+            } > keystore.properties
+          else
+            echo "::warning::No signing secrets: this APK cannot update a previously installed one"
+          fi
+
       - name: Build app
-        run: ./gradlew assembleRelease -Pinclude-telemetry -Penable-updater
+        run: ./gradlew assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

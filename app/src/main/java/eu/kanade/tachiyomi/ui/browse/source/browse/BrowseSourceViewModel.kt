@@ -4,8 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
@@ -34,15 +32,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import mihon.core.viewmodel.StateViewModel
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
@@ -72,13 +70,13 @@ class BrowseSourceViewModel(
     private val getManga: GetManga = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
     private val addTracks: AddTracks = Injekt.get(),
+    private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
     getIncognitoState: GetIncognitoState = Injekt.get(),
 ) : StateViewModel<BrowseSourceViewModel.State>(State(Listing.valueOf(listingQuery))) {
 
     companion object {
         val SOURCE_ID_KEY = CreationExtras.Key<Long>()
         val LISTING_QUERY_KEY = CreationExtras.Key<String?>()
-        const val CHAPTER_COUNT_FAILED = -1
 
         val Factory = viewModelFactory {
             initializer {
@@ -94,55 +92,20 @@ class BrowseSourceViewModel(
 
     val source = sourceManager.getOrStub(sourceId)
 
-    /**
-     * Chapter count cache, keyed by manga id.
-     * - Missing key: not requested yet.
-     * - Value null: currently loading.
-     * - Value CHAPTER_COUNT_FAILED (-1): the fetch failed.
-     * - Value >= 0: the resolved chapter count.
-     * Requested automatically as covers scroll into view (see BrowseSourceComfortableGrid),
-     * but throttled through [chapterCountFetchSemaphore] so it trickles a few at a time
-     * instead of bursting one request per visible item at once.
-     */
-    val chapterCounts = mutableStateMapOf<Long, Int?>()
-
-    /**
-     * Client-side "at least N chapters" filter applied on top of [chapterCounts].
-     * Not a source-level filter: the source's own search/filter API has no concept of chapter
-     * count, so this only narrows what's shown among manga whose count is already known (or
-     * becomes known as covers keep scrolling into view and get auto-checked). Null means off.
-     */
-    var minChapterCount by mutableStateOf<Int?>(null)
-
-    /**
-     * Caps how many chapter-count fetches run at the same time. The source itself may also
-     * rate-limit (e.g. ManhwaZ limits to ~2 req/s), this just keeps us from firing a request
-     * per grid item all at once when a page of results first loads.
-     */
-    private val chapterCountFetchSemaphore = Semaphore(3)
-
-    /**
-     * Fetches (and caches) the chapter count for a single manga.
-     * Safe to call repeatedly; skips the network call if already loading/loaded.
-     */
-    fun fetchChapterCount(manga: Manga) {
-        val existing = chapterCounts[manga.id]
-        if (chapterCounts.containsKey(manga.id) && existing != CHAPTER_COUNT_FAILED) return
-        chapterCounts[manga.id] = null
-        viewModelScope.launchIO {
-            chapterCountFetchSemaphore.withPermit {
-                val count = runCatching {
-                    source.getMangaUpdate(
-                        manga = manga.toSManga(),
-                        chapters = emptyList(),
-                        fetchDetails = false,
-                        fetchChapters = true,
-                    ).chapters.size
-                }.getOrDefault(CHAPTER_COUNT_FAILED)
-                chapterCounts[manga.id] = count
+    val chapterCounter = ChapterCountLoader(
+        scope = viewModelScope,
+        localCount = { withIOContext { getChaptersByMangaId.await(it.id).size } },
+        remoteCount = {
+            withIOContext {
+                source.getMangaUpdate(
+                    manga = it.toSManga(),
+                    chapters = emptyList(),
+                    fetchDetails = false,
+                    fetchChapters = true,
+                ).chapters.size
             }
-        }
-    }
+        },
+    )
 
     init {
         mutableState.update {

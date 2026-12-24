@@ -1,31 +1,21 @@
 package eu.kanade.presentation.browse.components
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.ui.browse.source.browse.ChapterCountLoader
+import tachiyomi.domain.manga.model.Manga
 import tachiyomi.presentation.core.components.Badge
-
-/**
- * Whether a manga passes the client-side "at least N chapters" browse filter.
- * [minChapterCount] null means the filter is off (everything matches). Otherwise a manga
- * only matches once its chapter count is known (not null/loading) and successfully
- * resolved (not [BrowseSourceViewModel.CHAPTER_COUNT_FAILED]) and meets the threshold —
- * manga not yet checked are excluded rather than assumed to match.
- */
-internal fun matchesMinChapterCount(chapterCount: Int?, minChapterCount: Int?): Boolean {
-    if (minChapterCount == null) return true
-    if (chapterCount == null || chapterCount < 0) return false
-    return chapterCount >= minChapterCount
-}
 
 @Composable
 internal fun InLibraryBadge(enabled: Boolean) {
@@ -37,45 +27,45 @@ internal fun InLibraryBadge(enabled: Boolean) {
 }
 
 /**
- * Badge showing the manga's chapter count, fetched automatically as the cover scrolls
- * into view (throttled in BrowseSourceViewModel), and re-triggerable by tapping.
- * - Not yet requested: shows a "chapters?" prompt (brief, until the auto-fetch kicks in).
- * - Requested and loading: shows a small spinner.
- * - Loaded: shows the chapter count.
- * - Failed: shows a dash, tappable again to retry.
- * Tapping never opens the manga; it only triggers/consumes the count fetch.
- *
- * [chapterCount] uses -1 as a sentinel for "fetch failed" (see
- * BrowseSourceViewModel.CHAPTER_COUNT_FAILED), since a plain null is
- * already used to mean "currently loading".
+ * Chapter count of a manga, loaded while the cover is on screen. A dash means the request
+ * failed: tap it to retry. Tapping never opens the manga.
  */
 @Composable
 internal fun ChapterCountBadge(
-    chapterCount: Int?,
-    isRequested: Boolean,
-    onClick: () -> Unit,
+    manga: Manga,
+    chapterCounter: ChapterCountLoader?,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    if (chapterCounter == null) return
+
+    val filterActive = chapterCounter.minChapterCount != null
+    DisposableEffect(manga.id, manga.favorite, filterActive) {
+        chapterCounter.request(manga)
+        onDispose { chapterCounter.release(manga) }
+    }
+
+    // Only recompose when this manga's entry changes, not on every other result
+    val entry by remember(manga.id, chapterCounter) {
+        derivedStateOf { chapterCounter.counts.containsKey(manga.id) to chapterCounter.counts[manga.id] }
+    }
+    val (isRequested, count) = entry
+
     when {
-        !isRequested || chapterCount == -1 -> {
-            Badge(
-                text = if (isRequested) "—" else "capitoli?",
-                modifier = Modifier.clickable(
-                    interactionSource = interactionSource,
-                    indication = ripple(),
-                    onClick = onClick,
-                ),
-            )
-        }
-        chapterCount == null -> {
+        !isRequested -> Unit
+        count == null -> {
             CircularProgressIndicator(
                 modifier = Modifier.size(12.dp),
                 strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.secondary,
             )
         }
+        count == ChapterCountLoader.FAILED -> {
+            Badge(
+                text = "—",
+                modifier = Modifier.clickable { chapterCounter.retry(manga) },
+            )
+        }
         else -> {
-            Badge(text = "$chapterCount cap.")
+            Badge(text = "$count cap.")
         }
     }
 }

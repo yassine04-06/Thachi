@@ -10,6 +10,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
 import eu.kanade.presentation.library.components.MangaListItem
+import eu.kanade.tachiyomi.ui.browse.source.browse.ChapterCountLoader
 import kotlinx.coroutines.flow.StateFlow
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
@@ -21,9 +22,7 @@ fun BrowseSourceList(
     contentPadding: PaddingValues,
     onMangaClick: (Manga) -> Unit,
     onMangaLongClick: (Manga) -> Unit,
-    chapterCounts: Map<Long, Int?> = emptyMap(),
-    onRequestChapterCount: (Manga) -> Unit = {},
-    minChapterCount: Int? = null,
+    chapterCounter: ChapterCountLoader? = null,
 ) {
     LazyColumn(
         contentPadding = contentPadding + PaddingValues(vertical = 8.dp),
@@ -35,10 +34,10 @@ fun BrowseSourceList(
         }
 
         // Pre-filter by index (peek doesn't trigger Paging's prefetch, unlike get/[]) so
-        // filtered-out manga aren't composed at all rather than just rendering nothing.
+        // hidden manga leave no empty cells. Counts are only read while the filter is on.
         val visibleIndices = (0 until mangaList.itemCount).filter { index ->
-            val chapterCount = mangaList.peek(index)?.value?.let { chapterCounts[it.id] }
-            matchesMinChapterCount(chapterCount, minChapterCount)
+            chapterCounter?.minChapterCount == null ||
+                mangaList.peek(index)?.value?.let { chapterCounter.matches(it.id) } == true
         }
 
         items(count = visibleIndices.size, key = { visibleIndices[it] }) { i ->
@@ -46,11 +45,9 @@ fun BrowseSourceList(
             val manga by mangaList[index]?.collectAsState() ?: return@items
             BrowseSourceListItem(
                 manga = manga,
-                chapterCount = chapterCounts[manga.id],
-                isChapterCountRequested = chapterCounts.containsKey(manga.id),
+                chapterCounter = chapterCounter,
                 onClick = { onMangaClick(manga) },
                 onLongClick = { onMangaLongClick(manga) },
-                onRequestChapterCount = { onRequestChapterCount(manga) },
             )
         }
 
@@ -65,11 +62,9 @@ fun BrowseSourceList(
 @Composable
 private fun BrowseSourceListItem(
     manga: Manga,
-    chapterCount: Int?,
-    isChapterCountRequested: Boolean,
+    chapterCounter: ChapterCountLoader?,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = onClick,
-    onRequestChapterCount: () -> Unit = {},
 ) {
     MangaListItem(
         title = manga.title,
@@ -83,11 +78,7 @@ private fun BrowseSourceListItem(
         coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
         badge = {
             InLibraryBadge(enabled = manga.favorite)
-            ChapterCountBadge(
-                chapterCount = chapterCount,
-                isRequested = isChapterCountRequested,
-                onClick = onRequestChapterCount,
-            )
+            ChapterCountBadge(manga, chapterCounter)
         },
         onLongClick = onLongClick,
         onClick = onClick,
