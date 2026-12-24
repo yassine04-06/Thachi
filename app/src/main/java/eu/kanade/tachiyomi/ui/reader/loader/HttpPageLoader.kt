@@ -11,8 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import tachiyomi.core.common.util.lang.launchIO
@@ -37,27 +35,37 @@ internal class HttpPageLoader(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
-     * A queue used to manage requests one by one while allowing priorities.
+     * A queue of page requests ordered by priority, served by a few parallel workers.
      */
     private val queue = PriorityBlockingQueue<PriorityPage>()
 
-    private val preloadSize = 4
+    private val preloadSize = 10
 
     init {
-        scope.launchIO {
-            flow {
+        // Several pages at once, so a slow image doesn't hold back the ones after it. The source's
+        // own rate limit still applies.
+        repeat(PARALLEL_DOWNLOADS) {
+            scope.launchIO {
                 while (true) {
-                    emit(runInterruptible { queue.take() })
+                    val request = runInterruptible { queue.take() }
+                    if (claim(request.page)) {
+                        internalLoadPage(
+                            page = request.page,
+                            force = request.priority == PriorityPage.RETRY,
+                        )
+                    }
                 }
             }
-                .filter { it.page.status == Page.State.Queue }
-                .collect {
-                    internalLoadPage(
-                        page = it.page,
-                        force = it.priority == PriorityPage.RETRY,
-                    )
-                }
         }
+    }
+
+    /**
+     * A page can be in the queue more than once: only one worker may take it.
+     */
+    private fun claim(page: ReaderPage): Boolean = synchronized(page) {
+        if (page.status != Page.State.Queue) return false
+        page.status = Page.State.LoadPage
+        true
     }
 
     override var isLocal: Boolean = false
@@ -175,7 +183,6 @@ internal class HttpPageLoader(
     private suspend fun internalLoadPage(page: ReaderPage, force: Boolean) {
         try {
             if (page.imageUrl.isNullOrEmpty()) {
-                page.status = Page.State.LoadPage
                 page.imageUrl = source.getImageUrl(page)
             }
             val imageUrl = page.imageUrl!!
@@ -196,6 +203,8 @@ internal class HttpPageLoader(
         }
     }
 }
+
+private const val PARALLEL_DOWNLOADS = 3
 
 /**
  * Data class used to keep ordering of pages in order to maintain priority.

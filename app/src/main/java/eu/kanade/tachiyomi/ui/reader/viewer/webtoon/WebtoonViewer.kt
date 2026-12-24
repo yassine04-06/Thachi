@@ -55,7 +55,11 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
     /**
      * Layout manager of the recycler view.
      */
-    private val layoutManager = WebtoonLayoutManager(activity, scrollDistance)
+    private val layoutManager = WebtoonLayoutManager(
+        activity,
+        // Pages this far below the screen are decoded before they scroll into view
+        extraLayoutSpace = activity.resources.displayMetrics.heightPixels * 3 / 2,
+    )
 
     /**
      * Configuration used by this viewer, like allow taps, or crop image borders.
@@ -210,8 +214,8 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         logcat { "onPageSelected: ${page.number}/${pages.size}" }
         activity.onPageSelected(page)
 
-        // Preload next chapter once we're within the last 5 pages of the current chapter
-        val inPreloadRange = pages.size - page.number < 5
+        // Preload next chapter once we're within the last 8 pages of the current chapter
+        val inPreloadRange = pages.size - page.number < 8
         if (inPreloadRange && allowPreload && page.chapter == adapter.currentChapter) {
             logcat { "Request preload next chapter because we're at page ${page.number} of ${pages.size}" }
             val nextItem = adapter.items.getOrNull(adapter.items.size - 1)

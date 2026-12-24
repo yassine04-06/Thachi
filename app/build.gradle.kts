@@ -78,6 +78,9 @@ android {
             isPseudoLocalesEnabled = true
         }
         val release = getByName("release") {
+            // Personal test build: installs next to the normal app instead of replacing it
+            applicationIdSuffix = ".test"
+
             isMinifyEnabled = true
             isShrinkResources = true
 
