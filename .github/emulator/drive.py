@@ -1,5 +1,7 @@
 """Installs the APK on an emulator, reads a local manga and reports crashes and timings."""
 
+import base64
+import io
 import pathlib
 import re
 import subprocess
@@ -28,6 +30,12 @@ def shot(name):
     shots += 1
     data = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
     (OUT / f"{shots:02d}-{name}.png").write_bytes(data)
+    # A small copy in the log, readable without downloading the artifact
+    small = Image.open(io.BytesIO(data)).convert("RGB")
+    small.thumbnail((400, 800))
+    buffer = io.BytesIO()
+    small.save(buffer, "JPEG", quality=60)
+    print(f"SHOT {name} {base64.b64encode(buffer.getvalue()).decode()}")
 
 
 def nodes():
@@ -160,7 +168,7 @@ print("texts:", [n.get("text") for n in nodes() if n.get("text")])
 must_tap("Prova Manga")
 time.sleep(4)
 shot("manga")
-must_tap("Start")
+must_tap("Chapter 1")
 time.sleep(5)
 shot("reader")
 frames("reader scroll", lambda: swipes(20))
