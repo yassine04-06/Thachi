@@ -1,0 +1,9 @@
+HSPLeu/kanade/tachiyomi/ui/reader/**->**(**)**
+HSPLeu/kanade/tachiyomi/ui/manga/**->**(**)**
+HSPLeu/kanade/tachiyomi/ui/browse/source/**->**(**)**
+HSPLeu/kanade/presentation/reader/**->**(**)**
+HSPLeu/kanade/presentation/manga/**->**(**)**
+HSPLeu/kanade/presentation/browse/**->**(**)**
+HSPLeu/kanade/presentation/library/**->**(**)**
+HSPLandroidx/recyclerview/widget/**->**(**)**
+HSPLcom/davemorrissey/labs/subscaleview/**->**(**)**

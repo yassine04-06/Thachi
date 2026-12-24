@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import androidx.annotation.CallSuper
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 
 /**
@@ -28,6 +29,11 @@ abstract class PageLoader {
      * [loadPage] is not currently guaranteed to complete, so it should be launched asynchronously.
      */
     open suspend fun loadPage(page: ReaderPage) {}
+
+    /**
+     * Starts loading the pages the user will see first when moving on to [chapter].
+     */
+    open fun preloadFirstPages(chapter: ReaderChapter) {}
 
     /**
      * Retries the given [page] in case it failed to load. This method only makes sense when an

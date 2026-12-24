@@ -27,7 +27,7 @@ class NetworkHelper(
             .cache(
                 Cache(
                     directory = File(context.cacheDir, "network_cache"),
-                    maxSize = 5L * 1024 * 1024, // 5 MiB
+                    maxSize = 30L * 1024 * 1024, // 30 MiB
                 ),
             )
             .addInterceptor(UncaughtExceptionInterceptor())

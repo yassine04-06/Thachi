@@ -417,6 +417,7 @@ class ReaderViewModel @JvmOverloads constructor(
         try {
             logcat { "Preloading ${chapter.chapter.url}" }
             loader.loadChapter(chapter)
+            chapter.pageLoader?.preloadFirstPages(chapter)
         } catch (e: Throwable) {
             if (e is CancellationException) {
                 throw e

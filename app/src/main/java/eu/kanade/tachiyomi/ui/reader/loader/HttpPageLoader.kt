@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import tachiyomi.core.common.util.lang.launchIO
@@ -48,11 +49,15 @@ internal class HttpPageLoader(
             scope.launchIO {
                 while (true) {
                     val request = runInterruptible { queue.take() }
-                    if (claim(request.page)) {
+                    if (!claim(request.page)) continue
+                    try {
                         internalLoadPage(
                             page = request.page,
                             force = request.priority == PriorityPage.RETRY,
                         )
+                    } catch (_: CancellationException) {
+                        // Timeouts are cancellations too: only stop if the reader was really closed
+                        ensureActive()
                     }
                 }
             }
@@ -62,10 +67,12 @@ internal class HttpPageLoader(
     /**
      * A page can be in the queue more than once: only one worker may take it.
      */
-    private fun claim(page: ReaderPage): Boolean = synchronized(page) {
-        if (page.status != Page.State.Queue) return false
-        page.status = Page.State.LoadPage
-        true
+    private fun claim(page: ReaderPage): Boolean {
+        synchronized(page) {
+            if (page.status != Page.State.Queue) return false
+            page.status = Page.State.LoadPage
+            return true
+        }
     }
 
     override var isLocal: Boolean = false
@@ -120,6 +127,14 @@ internal class HttpPageLoader(
                 }
             }
         }
+    }
+
+    override fun preloadFirstPages(chapter: ReaderChapter) {
+        val pages = chapter.pages ?: return
+        val start = chapter.requestedPage.coerceIn(0, pages.lastIndex)
+        pages.drop(start).take(FIRST_PAGES_TO_PRELOAD)
+            .filter { it.status == Page.State.Queue }
+            .forEach { queue.offer(PriorityPage(it, PriorityPage.ADJACENT)) }
     }
 
     /**
@@ -205,6 +220,7 @@ internal class HttpPageLoader(
 }
 
 private const val PARALLEL_DOWNLOADS = 3
+private const val FIRST_PAGES_TO_PRELOAD = 3
 
 /**
  * Data class used to keep ordering of pages in order to maintain priority.

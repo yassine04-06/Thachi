@@ -4,11 +4,13 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.manga.model.Manga
+import kotlin.time.Duration.Companion.seconds
 
 class ChapterCountLoaderTest {
 
@@ -92,6 +94,16 @@ class ChapterCountLoaderTest {
         loader.retry(manga)
         advanceUntilIdle()
         assertEquals(3, loader.counts[manga.id])
+    }
+
+    @Test
+    fun `a timeout counts as a failure`() = runTest {
+        val loader = loader(remote = { withTimeout(1.seconds) { awaitCancellation() } })
+
+        loader.request(manga)
+        advanceUntilIdle()
+
+        assertEquals(ChapterCountLoader.FAILED, loader.counts[manga.id])
     }
 
     @Test

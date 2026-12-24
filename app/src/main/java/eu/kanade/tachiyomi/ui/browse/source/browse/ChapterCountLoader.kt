@@ -4,10 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -76,9 +76,9 @@ class ChapterCountLoader(
                 counts[id] = null
                 counts[id] = try {
                     remoteCount(manga).also { cache.put(id, it) }
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (_: Throwable) {
+                    // Cancelled by us: stop. Anything else, timeouts included, is a failure
+                    ensureActive()
                     FAILED
                 }
             }

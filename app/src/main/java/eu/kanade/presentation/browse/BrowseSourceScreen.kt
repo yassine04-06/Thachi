@@ -171,7 +171,8 @@ private fun ChapterFilterEffect(
 ) {
     val loaded = (0 until mangaList.itemCount).mapNotNull { mangaList.peek(it)?.value }
 
-    LaunchedEffect(chapterCounter.minChapterCount, mangaList.itemCount) {
+    // Keyed by manga, not by amount: a new search can return the same number of results
+    LaunchedEffect(chapterCounter.minChapterCount, loaded.map { it.id }) {
         loaded.forEach(chapterCounter::request)
     }
 

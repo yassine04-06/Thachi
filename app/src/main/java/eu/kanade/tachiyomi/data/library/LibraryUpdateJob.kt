@@ -29,10 +29,12 @@ import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.datetime.TimeZone
@@ -66,6 +68,7 @@ import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -247,13 +250,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 .map { mangaInSource ->
                     async {
                         semaphore.withPermit {
-                            mangaInSource.forEach { libraryManga ->
+                            mangaInSource.forEachParallel(PARALLEL_UPDATES_PER_SOURCE) { libraryManga ->
                                 val manga = libraryManga.manga
                                 ensureActive()
 
                                 // Don't continue to update if manga is not in library
                                 if (getManga.await(manga.id)?.favorite != true) {
-                                    return@forEach
+                                    return@forEachParallel
                                 }
 
                                 withUpdateNotification(
@@ -314,6 +317,21 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 failedUpdates.size,
                 errorFile.getUriCompat(context),
             )
+        }
+    }
+
+    private suspend fun <T : Any> List<T>.forEachParallel(
+        parallelism: Int,
+        action: suspend CoroutineScope.(T) -> Unit,
+    ) = coroutineScope {
+        val remaining = ConcurrentLinkedQueue(this@forEachParallel)
+        repeat(parallelism) {
+            launch {
+                while (true) {
+                    val item = remaining.poll() ?: break
+                    action(item)
+                }
+            }
         }
     }
 
@@ -408,6 +426,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
 
         private const val ERROR_LOG_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/"
+
+        /** Kept low on purpose: hitting a site harder than this risks getting blocked by it. */
+        private const val PARALLEL_UPDATES_PER_SOURCE = 2
 
         private const val MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 60
 
